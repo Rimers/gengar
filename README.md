@@ -43,6 +43,12 @@ Clicking the icon opens a menu with:
   installed version is older than the fixed version. Versions are compared
   with a built-in port of pacman's own `vercmp`, so CachyOS rebuilds such as
   `2.40-1.1` count as including the fix from `2.40-1`.
+- **Second opinion:** the tracker is not always updated after upstream releases
+  a fix. For groups without a fixed version, Gengar looks up each CVE record
+  and drops the warning only if every record gives an upstream version range
+  that the installed version is past. Missing or ambiguous data keeps the
+  warning. Dropped warnings are listed in the report. Records are cached for
+  7 days; set `cve_url = ""` to turn this off.
 
 ## Resource usage
 
@@ -161,6 +167,7 @@ alert_severity = "high"      # low | medium | high | critical: what counts as da
 notify = true                # desktop notification for new dangerous findings
 stale_after_days = 7         # grey icon if the feed could not be refreshed for this long
 feed_url = "https://security.archlinux.org/all.json"
+cve_url = "https://cveawg.mitre.org/api/cve/{id}"  # "" disables the CVE lookup
 ignore = []                  # acknowledged AVG IDs, CVE IDs or package names
 ```
 
@@ -168,7 +175,7 @@ Changes take effect on the next scan; no restart needed. A notification is
 shown only once per new issue, never again for the same issue.
 
 Files Gengar writes:
-- `~/.cache/gengar/`: feed cache and the latest `report.html` / `last-scan.json`
+- `~/.cache/gengar/`: feed cache, CVE records (`cve/`) and the latest `report.html` / `last-scan.json`
 - `~/.local/state/gengar/state.json`: which alerts were already notified
 
 ## Limitations

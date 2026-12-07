@@ -25,9 +25,16 @@ stale_after_days = 7
 # Vulnerability feed (Arch Linux Security Tracker format). A local file path also works.
 feed_url = "https://security.archlinux.org/all.json"
 
+# Where to look up CVE records when the tracker lists no fixed version. A warning
+# is dropped when every CVE says the installed version is not affected.
+# A URL containing {id}, a local directory, or "" to disable.
+cve_url = "https://cveawg.mitre.org/api/cve/{id}"
+
 # Acknowledged issues that should not raise alerts: AVG IDs, CVE IDs or package names.
 ignore = []
 "#;
+
+pub const DEFAULT_CVE_URL: &str = "https://cveawg.mitre.org/api/cve/{id}";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -37,6 +44,7 @@ pub struct Config {
     pub notify: bool,
     pub stale_after_days: u64,
     pub feed_url: String,
+    pub cve_url: String,
     pub ignore: Vec<String>,
 }
 
@@ -48,6 +56,7 @@ impl Default for Config {
             notify: true,
             stale_after_days: 7,
             feed_url: DEFAULT_FEED_URL.to_string(),
+            cve_url: DEFAULT_CVE_URL.to_string(),
             ignore: Vec::new(),
         }
     }

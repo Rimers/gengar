@@ -324,6 +324,7 @@ mod tests {
             feed: FeedInfo { source: "x".into(), updated_at: Some(now_secs()), groups: 1, error: None },
             stale,
             findings: if findings { vec![f] } else { vec![] },
+            cleared: vec![],
         }
     }
 

@@ -90,6 +90,14 @@ pub struct Finding {
     pub issues: Vec<Issue>,
 }
 
+/// A warning dropped because the CVE records say this version is not affected.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Cleared {
+    pub package: String,
+    pub installed: String,
+    pub avg: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanReport {
     pub scanned_at: u64,
@@ -99,6 +107,8 @@ pub struct ScanReport {
     /// The feed could not be refreshed for longer than `stale_after_days`.
     pub stale: bool,
     pub findings: Vec<Finding>,
+    #[serde(default)]
+    pub cleared: Vec<Cleared>,
 }
 
 impl ScanReport {
@@ -176,7 +186,15 @@ pub fn is_vulnerable(avg: &Avg, installed: &str) -> bool {
     }
 }
 
-pub fn scan(installed: &[Installed], avgs: &[Avg], cfg: &Config, feed: FeedInfo) -> ScanReport {
+/// `clears` is only asked about groups for which the tracker lists no fix.
+pub fn scan(
+    installed: &[Installed],
+    avgs: &[Avg],
+    cfg: &Config,
+    feed: FeedInfo,
+    clears: impl Fn(&Avg, &Installed) -> bool,
+) -> ScanReport {
+    let mut cleared = Vec::new();
     let by_name: HashMap<&str, &Installed> = installed.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut issues: BTreeMap<&str, Vec<Issue>> = BTreeMap::new();
 
@@ -184,6 +202,15 @@ pub fn scan(installed: &[Installed], avgs: &[Avg], cfg: &Config, feed: FeedInfo)
         for pkg in &avg.packages {
             let Some(inst) = by_name.get(pkg.as_str()) else { continue };
             if !is_vulnerable(avg, &inst.version) {
+                continue;
+            }
+            let no_fix = avg.fixed.as_deref().is_none_or(|f| f.trim().is_empty());
+            if no_fix && clears(avg, inst) {
+                cleared.push(Cleared {
+                    package: inst.name.clone(),
+                    installed: inst.version.clone(),
+                    avg: avg.name.clone(),
+                });
                 continue;
             }
             let list = issues.entry(inst.name.as_str()).or_default();
@@ -253,6 +280,7 @@ pub fn scan(installed: &[Installed], avgs: &[Avg], cfg: &Config, feed: FeedInfo)
         feed,
         stale,
         findings,
+        cleared,
     }
 }
 
@@ -306,7 +334,7 @@ mod tests {
             avg("AVG-13", &["zlib"], "Fixed", "High", Some("1:1.2.13-1")), // already fixed
             avg("AVG-14", &["notinstalled"], "Vulnerable", "Critical", None),
         ];
-        let r = scan(&installed, &avgs, &Config::default(), feed());
+        let r = scan(&installed, &avgs, &Config::default(), feed(), |_, _| false);
         assert_eq!(r.findings.len(), 2);
         let o = &r.findings[0];
         assert_eq!(o.package, "openssl");
@@ -325,6 +353,20 @@ mod tests {
     }
 
     #[test]
+    fn cleared_only_without_fixed_version() {
+        let installed = vec![pkg("a", "2.0-1"), pkg("b", "1.0-1")];
+        let avgs = vec![
+            avg("AVG-20", &["a"], "Vulnerable", "High", None),
+            avg("AVG-21", &["b"], "Fixed", "High", Some("2.0-1")),
+        ];
+        let r = scan(&installed, &avgs, &Config::default(), feed(), |_, _| true);
+        assert_eq!(r.findings.len(), 1);
+        assert_eq!(r.findings[0].package, "b", "the tracker's fixed version wins");
+        assert_eq!(r.cleared.len(), 1);
+        assert_eq!(r.cleared[0].avg, "AVG-20");
+    }
+
+    #[test]
     fn ignore_list() {
         let installed = vec![pkg("openssl", "3.0.7-1"), pkg("curl", "8.0.0-1")];
         let avgs = vec![
@@ -333,7 +375,7 @@ mod tests {
             avg("AVG-12", &["curl"], "Fixed", "High", Some("8.1.0-1")),
         ];
         let cfg = Config { ignore: vec!["avg-10".into(), "curl".into()], ..Config::default() };
-        let r = scan(&installed, &avgs, &cfg, feed());
+        let r = scan(&installed, &avgs, &cfg, feed(), |_, _| false);
         assert!(!r.has_alert());
         let o = r.findings.iter().find(|f| f.package == "openssl").unwrap();
         assert_eq!(o.severity, Severity::Low);
@@ -345,7 +387,7 @@ mod tests {
 
         // Ignoring by CVE ID works as well.
         let cfg = Config { ignore: vec!["CVE-2026-12".into()], ..Config::default() };
-        let r = scan(&installed, &avgs, &cfg, feed());
+        let r = scan(&installed, &avgs, &cfg, feed(), |_, _| false);
         assert!(r.findings.iter().find(|f| f.package == "curl").unwrap().ignored);
     }
 
@@ -355,7 +397,7 @@ mod tests {
         let avgs = vec![avg("AVG-12", &["curl"], "Fixed", "Medium", Some("8.1.0-1"))];
         let cfg = Config { alert_severity: Severity::Medium, ..Config::default() };
         let old = FeedInfo { updated_at: Some(now_secs() - 30 * 86400), ..feed() };
-        let r = scan(&installed, &avgs, &cfg, old);
+        let r = scan(&installed, &avgs, &cfg, old, |_, _| false);
         assert!(r.has_alert());
         assert!(r.stale);
     }
@@ -364,7 +406,7 @@ mod tests {
     fn report_roundtrips_as_json() {
         let installed = vec![pkg("curl", "8.0.0-1")];
         let avgs = vec![avg("AVG-12", &["curl"], "Fixed", "High", Some("8.1.0-1"))];
-        let r = scan(&installed, &avgs, &Config::default(), feed());
+        let r = scan(&installed, &avgs, &Config::default(), feed(), |_, _| false);
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains("\"severity\":\"High\""));
         let back: ScanReport = serde_json::from_str(&json).unwrap();

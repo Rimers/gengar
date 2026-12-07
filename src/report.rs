@@ -41,12 +41,22 @@ pub fn warnings(r: &ScanReport) -> Vec<String> {
     w
 }
 
+fn cleared_lines(r: &ScanReport) -> Vec<String> {
+    r.cleared
+        .iter()
+        .map(|c| format!("{} {} ({})", c.package, c.installed, c.avg))
+        .collect()
+}
+
 pub fn render_text(r: &ScanReport) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Gengar scan of {} installed packages, {}", r.packages_scanned, fmt_time(r.scanned_at));
     let _ = writeln!(out, "{}", feed_line(r));
     for w in warnings(r) {
         let _ = writeln!(out, "warning: {w}");
+    }
+    if !r.cleared.is_empty() {
+        let _ = writeln!(out, "Not affected according to CVE records: {}", cleared_lines(r).join(", "));
     }
     let _ = writeln!(out);
 
@@ -171,6 +181,15 @@ pub fn render_html(r: &ScanReport) -> String {
         .map(|w| format!("<p class=\"warn\">⚠ {}</p>", html_escape(w)))
         .collect();
 
+    let cleared = if r.cleared.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"muted\">Not affected according to CVE records: {}</p>",
+            html_escape(&cleared_lines(r).join(", "))
+        )
+    };
+
     format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -212,6 +231,7 @@ footer {{ margin-top:16px; font-size:13px; color:var(--muted); }}
 {warn}
 <p class="summary">{summary}</p>
 {body}
+{cleared}
 <footer>CVE details link to cve.org; advisory groups link to the Arch Linux Security Tracker.
 Gengar only reports; it never changes your system. Update with your usual tool
 (e.g. <code>sudo pacman -Syu</code> or <code>paru</code>) to install fixes.</footer>
@@ -256,6 +276,7 @@ mod tests {
                     ignored: false,
                 }],
             }],
+            cleared: vec![],
         }
     }
 

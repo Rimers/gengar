@@ -3,6 +3,7 @@
 //! and other Arch-based systems.
 
 mod config;
+mod cve;
 mod daemon;
 mod feed;
 mod pacman;
@@ -78,7 +79,8 @@ fn perform_scan(opts: &ScanOpts) -> Result<ScanReport, String> {
 
     let installed = pacman::installed_packages()?;
     let (avgs, info) = feed::load(&source, policy)?;
-    let report = scan::scan(&installed, &avgs, &cfg, info);
+    let cves = cve::CveDb::new(&cfg.cve_url, policy);
+    let report = scan::scan(&installed, &avgs, &cfg, info, |avg, pkg| cves.clears(avg, &pkg.name, &pkg.version));
     drop(avgs);
 
     if opts.write_report {
