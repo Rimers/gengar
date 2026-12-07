@@ -70,8 +70,11 @@ fn upstream_version(installed: &str) -> &str {
     v.rsplit_once('-').map_or(v, |(v, _)| v)
 }
 
+/// A release number such as `2.14.5` or `262`, not e.g. a commit hash.
 fn is_plain_version(v: &str) -> bool {
-    v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+    v.starts_with(|c: char| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+        && (v.contains('.') || v.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Does this entry describe the upstream project (not a distribution's package)?
@@ -101,7 +104,7 @@ fn entry_clears(a: &Affected, version: &str) -> bool {
             Some("affected") => {}
             _ => return false,
         }
-        if r.changes.is_some() || r.version.is_none() {
+        if r.changes.is_some() || r.version.is_none() || r.version_type.as_deref() == Some("git") {
             return false;
         }
         let past = match (r.less_than.as_deref(), r.less_than_or_equal.as_deref()) {
@@ -280,6 +283,9 @@ mod tests {
         assert!(!clears(r#"{"product":"x","defaultStatus":"unaffected","versions":[{"version":"1.0","status":"affected"}]}"#));
         assert!(!clears(r#"{"product":"x","defaultStatus":"unaffected"}"#));
         assert!(!clears(&ok.replace(r#""product":"x""#, r#""vendor":"Red Hat","product":"x""#)));
+        // Git ranges end in commit hashes, which are not version numbers.
+        assert!(!clears(&ok.replace(r#""2.0""#, r#""1da177e4c3f4","versionType":"git""#)));
+        assert!(!clears(&ok.replace(r#""2.0""#, r#""1da177e4c3f4""#)));
         // Several branches: the version must be past all of them.
         let newer = ok.replace(r#""2.0""#, r#""3.0""#);
         assert!(!clears(&format!("{ok},{newer}")));
